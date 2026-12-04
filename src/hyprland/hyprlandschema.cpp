@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QProcess>
 #include <QSet>
+#include <QStandardPaths>
 
 namespace FlightDeck::Hyprland {
 
@@ -158,14 +159,23 @@ void HyprlandSchema::refreshInstalledPlugins() {
 void HyprlandSchema::loadSchema() {
     const QString appDir = QCoreApplication::applicationDirPath();
 
-    // 1. Hyprland Options Catalog
-    QStringList candidatePaths = {
-        QStringLiteral(":/schema/hyprland_options.json"),
-        QStringLiteral("/usr/share/flightdeck/schema/hyprland_options.json"),
-        QStringLiteral("/usr/local/share/flightdeck/schema/hyprland_options.json"),
-        appDir + QStringLiteral("/../data/schema/hyprland_options.json"),
-        appDir + QStringLiteral("/data/schema/hyprland_options.json")
+    auto schemaCandidates = [&appDir](const QString& relPath) {
+        QStringList paths = {
+            QStringLiteral(":/schema/") + relPath,
+            appDir + QStringLiteral("/../share/flightdeck/schema/") + relPath,
+            QStringLiteral("/usr/share/flightdeck/schema/") + relPath,
+            QStringLiteral("/usr/local/share/flightdeck/schema/") + relPath,
+            appDir + QStringLiteral("/../data/schema/") + relPath,
+            appDir + QStringLiteral("/data/schema/") + relPath
+        };
+        paths.append(QStandardPaths::locateAll(
+            QStandardPaths::GenericDataLocation,
+            QStringLiteral("flightdeck/schema/") + relPath));
+        return paths;
     };
+
+    // 1. Hyprland Options Catalog
+    const QStringList candidatePaths = schemaCandidates(QStringLiteral("hyprland_options.json"));
 
     QByteArray catalogData;
     for (const auto& path : candidatePaths) {
@@ -184,13 +194,7 @@ void HyprlandSchema::loadSchema() {
     }
 
     // 2. Options Groups
-    QStringList groupPaths = {
-        QStringLiteral(":/schema/options.json"),
-        QStringLiteral("/usr/share/flightdeck/schema/options.json"),
-        QStringLiteral("/usr/local/share/flightdeck/schema/options.json"),
-        appDir + QStringLiteral("/../data/schema/options.json"),
-        appDir + QStringLiteral("/data/schema/options.json")
-    };
+    const QStringList groupPaths = schemaCandidates(QStringLiteral("options.json"));
 
     QByteArray groupsData;
     for (const auto& path : groupPaths) {
@@ -212,13 +216,7 @@ void HyprlandSchema::loadSchema() {
     m_caelestiaSections.clear();
     m_keybindSections.clear();
 
-    QStringList caelestiaPaths = {
-        QStringLiteral(":/schema/caelestia_variables.json"),
-        QStringLiteral("/usr/share/flightdeck/schema/caelestia_variables.json"),
-        QStringLiteral("/usr/local/share/flightdeck/schema/caelestia_variables.json"),
-        appDir + QStringLiteral("/../data/schema/caelestia_variables.json"),
-        appDir + QStringLiteral("/data/schema/caelestia_variables.json")
-    };
+    const QStringList caelestiaPaths = schemaCandidates(QStringLiteral("caelestia_variables.json"));
 
     QByteArray caelestiaData;
     for (const auto& path : caelestiaPaths) {
@@ -270,11 +268,16 @@ void HyprlandSchema::loadSchema() {
     // 4. Load plugin schemas
     QStringList pluginDirs = {
         QStringLiteral(":/schema/plugins"),
+        appDir + QStringLiteral("/../share/flightdeck/schema/plugins"),
         QStringLiteral("/usr/share/flightdeck/schema/plugins"),
         QStringLiteral("/usr/local/share/flightdeck/schema/plugins"),
         appDir + QStringLiteral("/../data/schema/plugins"),
         appDir + QStringLiteral("/data/schema/plugins")
     };
+    pluginDirs.append(QStandardPaths::locateAll(
+        QStandardPaths::GenericDataLocation,
+        QStringLiteral("flightdeck/schema/plugins"),
+        QStandardPaths::LocateDirectory));
 
     m_supportedPlugins.clear();
     m_pluginSchemas.clear();
@@ -317,18 +320,8 @@ void HyprlandSchema::loadSchema() {
     }
 
     // Direct known fallback plugin files (including embedded QRC paths)
-    QStringList directPluginFiles = {
-        QStringLiteral(":/schema/plugins/hypr-dynamic-cursors.json"),
-        QStringLiteral(":/schema/plugins/hypr-seam.json"),
-        QStringLiteral("/usr/share/flightdeck/schema/plugins/hypr-dynamic-cursors.json"),
-        QStringLiteral("/usr/share/flightdeck/schema/plugins/hypr-seam.json"),
-        QStringLiteral("/usr/local/share/flightdeck/schema/plugins/hypr-dynamic-cursors.json"),
-        QStringLiteral("/usr/local/share/flightdeck/schema/plugins/hypr-seam.json"),
-        appDir + QStringLiteral("/../data/schema/plugins/hypr-dynamic-cursors.json"),
-        appDir + QStringLiteral("/../data/schema/plugins/hypr-seam.json"),
-        appDir + QStringLiteral("/data/schema/plugins/hypr-dynamic-cursors.json"),
-        appDir + QStringLiteral("/data/schema/plugins/hypr-seam.json")
-    };
+    QStringList directPluginFiles = schemaCandidates(QStringLiteral("plugins/hypr-dynamic-cursors.json"));
+    directPluginFiles.append(schemaCandidates(QStringLiteral("plugins/hypr-seam.json")));
     for (const auto& directFile : directPluginFiles) {
         QFile file(directFile);
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) continue;

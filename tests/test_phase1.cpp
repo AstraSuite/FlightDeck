@@ -1,5 +1,8 @@
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 #include <cassert>
 #include "managers/keybindvalidator.hpp"
 #include "managers/targetinspector.hpp"
@@ -184,6 +187,58 @@ int main(int argc, char* argv[]) {
     writer->removeBezierCurve(QStringLiteral("test_curve"));
     animLua = writer->formatLua();
     assert(!animLua.contains("hl.curve(\"test_curve\""));
+
+    // Test 10: Embedded QRC schemas load properly and CaelestiaVars::save() preserves vars
+    assert(QFile::exists(QStringLiteral(":/schema/caelestia_variables.json")));
+    assert(QFile::exists(QStringLiteral(":/schema/hyprland_options.json")));
+    assert(QFile::exists(QStringLiteral(":/schema/options.json")));
+    assert(!QDir(QStringLiteral(":/schema/plugins")).entryList({ QStringLiteral("*.json") }, QDir::Files).isEmpty());
+
+    auto schema = FlightDeck::Hyprland::HyprlandSchema::instance();
+    assert(schema->optionCount() > 0);
+    assert(!schema->groups().isEmpty());
+    assert(!schema->caelestiaSections().isEmpty());
+    assert(!schema->supportedPlugins().isEmpty());
+
+    {
+        QTemporaryDir tmpConfig;
+        assert(tmpConfig.isValid());
+        const QByteArray prevXdg = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", tmpConfig.path().toUtf8());
+
+        QDir(tmpConfig.path()).mkpath(QStringLiteral("caelestia"));
+        const QString varsPath = tmpConfig.path() + QStringLiteral("/caelestia/hypr-vars.lua");
+        {
+            QFile seed(varsPath);
+            assert(seed.open(QIODevice::WriteOnly | QIODevice::Text));
+            seed.write("return {\n    terminal = \"kitty\",\n    customUserVar = \"preserved\",\n}\n");
+            seed.close();
+        }
+
+        FlightDeck::Caelestia::CaelestiaVars localVars;
+        assert(!localVars.sections().isEmpty());
+        assert(localVars.get(QStringLiteral("terminal")).toString() == QStringLiteral("kitty"));
+        assert(localVars.get(QStringLiteral("customUserVar")).toString() == QStringLiteral("preserved"));
+        assert(localVars.save());
+
+        QFile savedFile(varsPath);
+        assert(savedFile.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString savedLua = QString::fromUtf8(savedFile.readAll());
+        savedFile.close();
+
+        assert(savedLua.contains(QStringLiteral("-- Default Applications")));
+        assert(savedLua.contains(QStringLiteral("terminal")));
+        assert(savedLua.contains(QStringLiteral("\"kitty\"")));
+        assert(savedLua.contains(QStringLiteral("-- Custom")));
+        assert(savedLua.contains(QStringLiteral("customUserVar")));
+        assert(savedLua.contains(QStringLiteral("\"preserved\"")));
+
+        if (prevXdg.isNull()) {
+            qunsetenv("XDG_CONFIG_HOME");
+        } else {
+            qputenv("XDG_CONFIG_HOME", prevXdg);
+        }
+    }
 
     qDebug() << "=== ALL PHASE 1 UNIT TESTS PASSED SUCCESSFULLY! ===";
     return 0;
