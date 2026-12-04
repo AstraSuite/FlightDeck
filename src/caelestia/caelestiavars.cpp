@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QSet>
 #include <QDebug>
 
 namespace FlightDeck::Caelestia {
@@ -254,11 +255,15 @@ void CaelestiaVars::loadDefaults() {
     const QString appDir = QCoreApplication::applicationDirPath();
     QStringList candidatePaths = {
         QStringLiteral(":/schema/caelestia_variables.json"),
+        appDir + QStringLiteral("/../share/flightdeck/schema/caelestia_variables.json"),
         QStringLiteral("/usr/share/flightdeck/schema/caelestia_variables.json"),
         QStringLiteral("/usr/local/share/flightdeck/schema/caelestia_variables.json"),
         appDir + QStringLiteral("/../data/schema/caelestia_variables.json"),
         appDir + QStringLiteral("/data/schema/caelestia_variables.json")
     };
+    candidatePaths.append(QStandardPaths::locateAll(
+        QStandardPaths::GenericDataLocation,
+        QStringLiteral("flightdeck/schema/caelestia_variables.json")));
 
     QByteArray schemaData;
     for (const auto& path : candidatePaths) {
@@ -929,10 +934,13 @@ QString CaelestiaVars::formatLua() const {
     out += QStringLiteral("local scheme = require(\"scheme.current\")\n\n");
     out += QStringLiteral("return {\n");
 
-    auto writeSection = [&out, &fullVars](const QString& title, const QStringList& keys) {
+    QSet<QString> writtenKeys;
+
+    auto writeSection = [&out, &fullVars, &writtenKeys](const QString& title, const QStringList& keys) {
         out += QStringLiteral("    -- ") + title + QStringLiteral("\n");
         for (const QString& key : keys) {
-            if (!fullVars.contains(key)) continue;
+            if (!fullVars.contains(key) || writtenKeys.contains(key)) continue;
+            writtenKeys.insert(key);
 
             const QVariant val = fullVars.value(key);
             QString valStr;
@@ -986,6 +994,30 @@ QString CaelestiaVars::formatLua() const {
         if (!keys.isEmpty()) {
             writeSection(title, keys);
         }
+    }
+
+    // Preserve any remaining valid Lua variable keys not covered by m_sections
+    // (e.g. user-defined custom variables or if schema loading failed), while
+    // skipping native Hyprland "section:key" options and mirrored spelling aliases.
+    static const QRegularExpression validLuaIdentRe(QStringLiteral(R"(^[a-zA-Z_][a-zA-Z0-9_]*$)"));
+    auto isMirroredAliasDuplicate = [&fullVars](const QString& key) {
+        return (key == QStringLiteral("shadowColor") && fullVars.contains(QStringLiteral("shadowColour")))
+            || (key == QStringLiteral("inactiveShadowColor") && fullVars.contains(QStringLiteral("inactiveShadowColour")))
+            || (key == QStringLiteral("activeWindowBorderColor") && fullVars.contains(QStringLiteral("activeWindowBorderColour")))
+            || (key == QStringLiteral("inactiveWindowBorderColor") && fullVars.contains(QStringLiteral("inactiveWindowBorderColour")));
+    };
+
+    QStringList customKeys;
+    for (auto it = fullVars.constBegin(); it != fullVars.constEnd(); ++it) {
+        const QString& key = it.key();
+        if (writtenKeys.contains(key)) continue;
+        if (!validLuaIdentRe.match(key).hasMatch()) continue;
+        if (isMirroredAliasDuplicate(key)) continue;
+        customKeys.append(key);
+    }
+    if (!customKeys.isEmpty()) {
+        customKeys.sort();
+        writeSection(QStringLiteral("Custom"), customKeys);
     }
 
     out += QStringLiteral("}\n");
